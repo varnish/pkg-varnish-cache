@@ -6,6 +6,9 @@ on:
     branches:
       - "**"
 
+permissions:
+  contents: read
+
 jobs:
   build_varnish:
     name: Varnish ${{ matrix.target }} ${{ matrix.arch.name }}
@@ -142,6 +145,8 @@ jobs:
     name: Collect all packages
     needs: [build_varnish, build_vmod]
     runs-on: ubuntu-latest
+    # only moves artifacts around, no repository access needed
+    permissions: {}
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v8

@@ -5,6 +5,9 @@ on:
     tags:
       - v**
 
+permissions:
+  contents: write # to create the draft release
+
 jobs:
   build_varnish:
     name: Draft a release
