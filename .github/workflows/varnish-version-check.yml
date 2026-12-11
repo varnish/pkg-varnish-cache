@@ -9,7 +9,7 @@ on:
 
 jobs:
   check:
-    name: Check latest varnish tag vs pkg.env
+    name: Check latest varnish release vs pkg.env
     runs-on: ubuntu-latest
     permissions:
       contents: write       # to push a branch
@@ -29,8 +29,16 @@ jobs:
           PKG_ENV_FILE=pkg.env
 
           LATEST_TAG=$(gh api repos/varnish/varnish/tags --paginate --jq '.[].name' \
-            | grep '^varnish-' | sort -V | tail -1)
+            | grep '^varnish-' | sort -V | tail -1 || true)
+          LATEST_RELEASE=$(gh api repos/varnish/varnish/releases --paginate \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' \
+            | grep '^varnish-' | sort -V | tail -1 || true)
+          if [[ -z "$LATEST_TAG" || -z "$LATEST_RELEASE" ]]; then
+            echo "::error::Could not find the latest varnish tag or published release"
+            exit 1
+          fi
           TAG_VERSION="${LATEST_TAG#varnish-}"
+          RELEASE_VERSION="${LATEST_RELEASE#varnish-}"
 
           PKG_VERSION=$(. "$PKG_ENV_FILE"; echo "${VARS[varnish_version]}")
           PKG_SHA512=$(. "$PKG_ENV_FILE"; echo "${VARS[varnish_sha512]}")
@@ -50,13 +58,14 @@ jobs:
             exit 0
           fi
 
-          # Version behind latest tag — open a version bump PR
-          if [[ "$PKG_VERSION" == "$TAG_VERSION" ]]; then
-            echo "pkg.env is already using the latest Varnish version"
+          # Version behind latest published release — open a version bump PR
+          LOWER=$(printf '%s\n' "$PKG_VERSION" "$RELEASE_VERSION" | sort -V | head -1)
+          if [[ "$LOWER" == "$RELEASE_VERSION" ]]; then
+            echo "pkg.env is already using the latest published Varnish release"
             exit 0
           fi
 
-          BRANCH="varnish-version-bump-${TAG_VERSION}"
+          BRANCH="varnish-version-bump-${RELEASE_VERSION}"
           git fetch origin
           if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null 2>&1; then
             echo "Branch $BRANCH already exists, version PR is awaiting review."
@@ -65,9 +74,9 @@ jobs:
           echo "Updating version"
           sed \
             -i \
-            -e "s/VARS\[varnish_version\]=.*/VARS[varnish_version]=${TAG_VERSION}/" \
+            -e "s/VARS\[varnish_version\]=.*/VARS[varnish_version]=${RELEASE_VERSION}/" \
             "$PKG_ENV_FILE"
-          echo "Computing sha512 for varnish-${TAG_VERSION}..."
+          echo "Computing sha512 for varnish-${RELEASE_VERSION}..."
           TARBALL=$(mktemp)
           (. "$PKG_ENV_FILE"; curl -fsSL --retry 3 -o "$TARBALL" "${VARS[varnish_source]}")
           ACTUAL_SHA512=$(sha512sum "$TARBALL" | awk '{print $1}')
@@ -85,10 +94,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git switch -c "$BRANCH"
           git add "$PKG_ENV_FILE"
-          git commit -m "bump: varnish version ${PKG_VERSION} -> ${TAG_VERSION}"
+          git commit -m "bump: varnish version ${PKG_VERSION} -> ${RELEASE_VERSION}"
           git push origin "$BRANCH"
           gh pr create \
-            --title "bump: varnish version ${PKG_VERSION} → ${TAG_VERSION}" \
-            --body "Automated version bump from \`${PKG_VERSION}\` to \`${TAG_VERSION}\` with updated sha512 checksum." \
+            --title "bump: varnish version ${PKG_VERSION} → ${RELEASE_VERSION}" \
+            --body "Automated version bump from \`${PKG_VERSION}\` to \`${RELEASE_VERSION}\` with updated sha512 checksum." \
             --base main \
             --head "$BRANCH"
