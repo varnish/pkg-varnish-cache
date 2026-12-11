@@ -21,6 +21,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Run version check (and open PR if out of date)
+        shell: bash   # implies -eo pipefail
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -67,7 +68,10 @@ jobs:
             -e "s/VARS\[varnish_version\]=.*/VARS[varnish_version]=${TAG_VERSION}/" \
             "$PKG_ENV_FILE"
           echo "Computing sha512 for varnish-${TAG_VERSION}..."
-          ACTUAL_SHA512=$(. "$PKG_ENV_FILE"; curl -sL "${VARS[varnish_source]}" | sha512sum | awk '{print $1}')
+          TARBALL=$(mktemp)
+          (. "$PKG_ENV_FILE"; curl -fsSL --retry 3 -o "$TARBALL" "${VARS[varnish_source]}")
+          ACTUAL_SHA512=$(sha512sum "$TARBALL" | awk '{print $1}')
+          rm -f "$TARBALL"
           sed \
             -i \
             -e "s/VARS\[varnish_sha512\]=.*/VARS[varnish_sha512]=${ACTUAL_SHA512}/" \
