@@ -76,6 +76,7 @@ jobs:
           - vmod-fileserver
           - vmod-geoip2
           - vmod-jq
+          - vmod-k8s-endpoint
           - vmod-querystring
           - vmod-redis
           - vmod-reqwest
